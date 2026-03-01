@@ -52,6 +52,19 @@ lastpass://localhost         # Root (no folder)
 **Prerequisites**: `lpass` CLI, authenticated with `lpass login`
 **Storage**: Item name `{folder}/{profile}/{project}/{key}`
 
+## Bitwarden Provider
+
+**URI**: `bitwarden://[prefix]` - Integrates with Bitwarden via `bw` CLI
+
+```bash
+bitwarden://                 # Default (SecretSpec folder)
+bitwarden://my-prefix        # Custom item-name prefix
+```
+
+**Features**: Read/write, cloud sync, profiles, Touch ID via desktop app
+**Prerequisites**: `bw` CLI, session key: `export BW_SESSION=$(bw unlock --raw)`
+**Storage**: Login item named `secretspec/{project}/{profile}/{key}` inside the `SecretSpec` folder
+
 ## OnePassword Provider
 
 **URI**: `onepassword://[account@]vault` or `onepassword+token://user:token@vault`
@@ -164,6 +177,7 @@ export SECRETSPEC_PROVIDER="dotenv:///config/.env"
 | Keyring | ✅ System encryption | System keychain | ❌ No |
 | Pass | ✅ GPG encryption | Local filesystem | ❌ No |
 | LastPass | ✅ End-to-end | Cloud (LastPass) | ✅ Yes |
+| Bitwarden | ✅ End-to-end | Cloud (Bitwarden) | ✅ Yes |
 | OnePassword | ✅ End-to-end | Cloud (OnePassword) | ✅ Yes |
 | GCSM | ✅ Google-managed | Cloud (GCP) | ✅ Yes |
 | AWSSM | ✅ AWS KMS | Cloud (AWS) | ✅ Yes |

@@ -29,7 +29,7 @@ API_KEY = { description = "External API key" }
 
 ## Providers
 
-Secrets can be stored in: keyring (default), dotenv files, environment variables, 1Password, LastPass, Pass, Google Cloud Secret Manager, AWS Secrets Manager, or HashiCorp Vault / OpenBao.`,
+Secrets can be stored in: keyring (default), dotenv files, environment variables, 1Password, LastPass, Bitwarden, Pass, Google Cloud Secret Manager, AWS Secrets Manager, or HashiCorp Vault / OpenBao.`,
         }),
       ],
       title: "SecretSpec",
@@ -81,6 +81,7 @@ Secrets can be stored in: keyring (default), dotenv files, environment variables
             { label: "Environment Variables", slug: "providers/env" },
             { label: "Pass", slug: "providers/pass" },
             { label: "LastPass", slug: "providers/lastpass" },
+            { label: "Bitwarden", slug: "providers/bitwarden" },
             { label: "1Password", slug: "providers/onepassword" },
             {
               label: "Google Cloud Secret Manager",

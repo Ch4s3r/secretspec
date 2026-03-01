@@ -20,6 +20,7 @@
 //! - [`EnvProvider`]: Environment variables (read-only)
 //! - [`OnePasswordProvider`]: OnePassword integration
 //! - [`LastPassProvider`]: LastPass integration
+//! - [`BitwardenProvider`]: Bitwarden integration
 //!
 //! ## URI-Based Configuration
 //!
@@ -30,6 +31,7 @@
 //! dotenv://.env.production
 //! onepassword://vault/items
 //! lastpass://folder
+//! bitwarden://folder
 //! ```
 //!
 //! ## Example
@@ -150,6 +152,7 @@ pub(crate) fn block_on<F: std::future::Future>(future: F) -> F::Output {
 pub mod awssm;
 #[cfg(feature = "bws")]
 pub mod bws;
+pub mod bitwarden;
 pub mod dotenv;
 pub mod env;
 #[cfg(feature = "gcsm")]

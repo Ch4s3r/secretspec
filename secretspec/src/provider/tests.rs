@@ -83,6 +83,9 @@ fn test_create_from_string_with_plain_names() {
     let provider = Box::<dyn Provider>::try_from("lastpass").unwrap();
     assert_eq!(provider.name(), "lastpass");
 
+    let provider = Box::<dyn Provider>::try_from("bitwarden").unwrap();
+    assert_eq!(provider.name(), "bitwarden");
+
     let provider = Box::<dyn Provider>::try_from("pass").unwrap();
     assert_eq!(provider.name(), "pass");
 }
@@ -164,6 +167,9 @@ fn test_documentation_examples() {
     // From line 115: lastpass://folder
     let provider = Box::<dyn Provider>::try_from("lastpass://folder").unwrap();
     assert_eq!(provider.name(), "lastpass");
+
+    let provider = Box::<dyn Provider>::try_from("bitwarden://folder").unwrap();
+    assert_eq!(provider.name(), "bitwarden");
 
     // Test dotenv examples from provider list
     let provider = Box::<dyn Provider>::try_from("dotenv://path").unwrap();

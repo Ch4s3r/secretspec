@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - BWS (Bitwarden Secrets Manager) provider with async SDK integration, secret caching, and full read-write support (requires `--features bws`)
+- Bitwarden provider (`bitwarden://`) for storing and retrieving secrets via the `bw` CLI.
+  Secrets are stored as Login items with the value in `login.password`, scoped to a
+  `SecretSpec` folder (auto-created). Supports `BW_SESSION`-based session auth with Touch ID
+  via the Bitwarden desktop app. URI format: `bitwarden://` or `bitwarden://prefix`.
 
 ### Changed
 - `secretspec-derive` now depends on `secretspec` with `default-features = false`, avoiding pulling in CLI and provider features when only the derive macro is used.

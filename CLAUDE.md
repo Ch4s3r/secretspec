@@ -5,7 +5,7 @@ When commiting changes related to Rust, make sure to update /CHANGELOG.md with o
 
 ## Project Overview
 
-SecretSpec is a declarative secrets manager for development workflows written in Rust. It provides a CLI tool and Rust library for managing environment variables and secrets across different environments using multiple storage backends (keyring, dotenv, environment variables, OnePassword, LastPass).
+SecretSpec is a declarative secrets manager for development workflows written in Rust. It provides a CLI tool and Rust library for managing environment variables and secrets across different environments using multiple storage backends (keyring, dotenv, environment variables, OnePassword, LastPass, Bitwarden).
 
 ## Build and Development Commands
 
@@ -170,7 +170,7 @@ The docs site is an Astro Starlight site deployed to https://secretspec.dev/.
   - `index.mdx` - Home page
   - `quick-start.mdx` - Getting started guide
   - `concepts/` - Declarative config, profiles, providers overview
-  - `providers/` - Individual provider docs (keyring, dotenv, env, pass, lastpass, onepassword, gcsm)
+  - `providers/` - Individual provider docs (keyring, dotenv, env, pass, lastpass, onepassword, bitwarden, gcsm)
   - `sdk/` - Rust SDK docs
   - `reference/` - Configuration, CLI, providers reference, adding providers guide
 

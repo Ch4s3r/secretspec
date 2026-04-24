@@ -139,8 +139,6 @@ impl TryFrom<&ProviderUrl> for BitwardenConfig {
 /// ```
 pub struct BitwardenProvider {
     config: BitwardenConfig,
-    /// Cached authentication status to avoid repeated `bw status` calls.
-    auth_verified: OnceLock<bool>,
     /// Cached SecretSpec folder UUID to avoid repeated `bw list folders` calls.
     folder_id_cache: OnceLock<String>,
 }
@@ -152,20 +150,28 @@ crate::register_provider! {
     description: "Bitwarden password manager",
     schemes: ["bitwarden"],
     examples: ["bitwarden://", "bitwarden://my-prefix"],
+    preflight: check_auth,
 }
 
 impl BitwardenProvider {
     /// Creates a new BitwardenProvider with the given configuration.
-    ///
-    /// # Arguments
-    ///
-    /// * `config` - The Bitwarden configuration to use
     pub fn new(config: BitwardenConfig) -> Self {
         Self {
             config,
-            auth_verified: OnceLock::new(),
             folder_id_cache: OnceLock::new(),
         }
+    }
+
+    /// Checks that the user is logged in to Bitwarden and the vault is unlocked.
+    /// Called by the preflight guard before any provider operations.
+    pub(crate) fn check_auth(&self) -> Result<()> {
+        if !self.is_logged_in()? {
+            return Err(SecretSpecError::ProviderOperationFailed(
+                "Not logged in to Bitwarden. Run 'bw login' to authenticate.".to_string(),
+            ));
+        }
+        self.get_session()?;
+        Ok(())
     }
 
     /// Resolves a valid Bitwarden session key.
@@ -272,33 +278,6 @@ impl BitwardenProvider {
         // `bw status` always exits 0; the status is in stdout JSON
         let stdout = String::from_utf8_lossy(&output.stdout);
         Ok(!stdout.contains("\"unauthenticated\""))
-    }
-
-    /// Ensures the user is authenticated, caching the result for subsequent calls.
-    ///
-    /// This method only calls `bw status` once per provider instance, significantly
-    /// improving performance when checking multiple secrets.
-    ///
-    /// # Returns
-    ///
-    /// * `Ok(())` - User is authenticated
-    /// * `Err(_)` - User is not authenticated or command failed
-    fn ensure_authenticated(&self) -> Result<()> {
-        let is_auth = match self.auth_verified.get() {
-            Some(v) => *v,
-            None => {
-                let v = self.is_logged_in()?;
-                let _ = self.auth_verified.set(v);
-                v
-            }
-        };
-        if is_auth {
-            Ok(())
-        } else {
-            Err(SecretSpecError::ProviderOperationFailed(
-                "Not logged in to Bitwarden. Run 'bw login' to authenticate.".to_string(),
-            ))
-        }
     }
 
     /// Formats the item name for storage in Bitwarden.
@@ -503,7 +482,7 @@ impl Provider for BitwardenProvider {
         {
             // Use the leading path segment as the URI authority component
             if !first.is_empty() && first != "secretspec" {
-                return format!("bitwarden://{}", first);
+                return format!("bitwarden://{}", ProviderUrl::encode(first));
             }
         }
         "bitwarden".to_string()
@@ -533,7 +512,6 @@ impl Provider for BitwardenProvider {
     /// - Returns an error if `BW_SESSION` is not set
     /// - Returns an error if the Bitwarden CLI fails
     fn get(&self, project: &str, key: &str, profile: &str) -> Result<Option<SecretString>> {
-        self.ensure_authenticated()?;
         let session = self.get_session()?;
         let name = self.format_item_name(project, key, profile);
         let folder_id = self.get_or_create_folder(&session)?;
@@ -582,7 +560,6 @@ impl Provider for BitwardenProvider {
     /// exposed in the process argument list. The resulting item can also be
     /// retrieved with `bw get password "<name>"`.
     fn set(&self, project: &str, key: &str, value: &SecretString, profile: &str) -> Result<()> {
-        self.ensure_authenticated()?;
         let session = self.get_session()?;
         let name = self.format_item_name(project, key, profile);
         let folder_id = self.get_or_create_folder(&session)?;

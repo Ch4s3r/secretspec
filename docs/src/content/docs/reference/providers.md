@@ -54,15 +54,15 @@ lastpass://localhost         # Root (no folder)
 
 ## Bitwarden Provider
 
-**URI**: `bitwarden://[prefix]` - Integrates with Bitwarden via `bw` CLI
+**URI**: `bitwarden://[prefix]` - Integrates with Bitwarden (cloud) or self-hosted Vaultwarden via `bw` CLI
 
 ```bash
 bitwarden://                 # Default (SecretSpec folder)
 bitwarden://my-prefix        # Custom item-name prefix
 ```
 
-**Features**: Read/write, cloud sync, profiles, Touch ID via desktop app
-**Prerequisites**: `bw` CLI, session key: `export BW_SESSION=$(bw unlock --raw)`
+**Features**: Read/write, cloud sync, profiles, Touch ID via desktop app, Vaultwarden support
+**Prerequisites**: `bw` CLI, session key: `export BW_SESSION=$(bw unlock --raw)`. For Vaultwarden, run `bw config server https://vaultwarden.example.com` before `bw login`
 **Storage**: Login item named `secretspec/{project}/{profile}/{key}` inside the `SecretSpec` folder
 
 ## OnePassword Provider
@@ -177,7 +177,7 @@ export SECRETSPEC_PROVIDER="dotenv:///config/.env"
 | Keyring | ✅ System encryption | System keychain | ❌ No |
 | Pass | ✅ GPG encryption | Local filesystem | ❌ No |
 | LastPass | ✅ End-to-end | Cloud (LastPass) | ✅ Yes |
-| Bitwarden | ✅ End-to-end | Cloud (Bitwarden) | ✅ Yes |
+| Bitwarden | ✅ End-to-end | Cloud (Bitwarden) or self-hosted (Vaultwarden) | ✅ Yes |
 | OnePassword | ✅ End-to-end | Cloud (OnePassword) | ✅ Yes |
 | GCSM | ✅ Google-managed | Cloud (GCP) | ✅ Yes |
 | AWSSM | ✅ AWS KMS | Cloud (AWS) | ✅ Yes |

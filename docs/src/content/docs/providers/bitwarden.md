@@ -32,6 +32,18 @@ bitwarden
 bitwarden://my-prefix
 ```
 
+### Self-hosted (Vaultwarden)
+
+Works with self-hosted [Vaultwarden](https://github.com/dani-garcia/vaultwarden). Point the `bw` CLI at your server once; subsequent `bw login`/`bw unlock` calls use it:
+
+```bash
+bw config server https://vaultwarden.example.com
+bw login your-email@example.com
+export BW_SESSION=$(bw unlock --raw)
+```
+
+Reset to the Bitwarden cloud with `bw config server https://bitwarden.com`.
+
 ### Authentication
 
 Bitwarden requires a session key passed via the `BW_SESSION` environment variable:

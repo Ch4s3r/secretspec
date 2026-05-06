@@ -15,7 +15,7 @@ Providers are pluggable storage backends that handle the storage and retrieval o
 | **pass** | Unix password manager with GPG encryption | ✓ | ✓ | ✓ |
 | **onepassword** | Integration with OnePassword password manager | ✓ | ✓ | ✓ |
 | **lastpass** | Integration with LastPass password manager | ✓ | ✓ | ✓ |
-| **bitwarden** | Integration with Bitwarden or self-hosted Vaultwarden | ✓ | ✓ | ✓ |
+| **bw** | Integration with Bitwarden or self-hosted Vaultwarden | ✓ | ✓ | ✓ |
 | **gcsm** | Google Cloud Secret Manager (requires `--features gcsm`) | ✓ | ✓ | ✓ |
 | **awssm** | AWS Secrets Manager (requires `--features awssm`) | ✓ | ✓ | ✓ |
 | **vault** | HashiCorp Vault / OpenBao (requires `--features vault`) | ✓ | ✓ | ✓ |

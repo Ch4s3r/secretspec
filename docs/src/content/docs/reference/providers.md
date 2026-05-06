@@ -54,16 +54,16 @@ lastpass://localhost         # Root (no folder)
 
 ## Bitwarden Provider
 
-**URI**: `bitwarden://[prefix]` - Integrates with Bitwarden (cloud) or self-hosted Vaultwarden via `bw` CLI
+**URI**: `bw://[prefix]` - Integrates with Bitwarden (cloud) or self-hosted Vaultwarden via `bw` CLI
 
 ```bash
-bitwarden://                 # Default (SecretSpec folder)
-bitwarden://my-prefix        # Custom item-name prefix
+bw://                          # Default (root folder: SecretSpec)
+bw://my-root                   # Custom root folder name
 ```
 
 **Features**: Read/write, cloud sync, profiles, Touch ID via desktop app, Vaultwarden support
 **Prerequisites**: `bw` CLI, session key: `export BW_SESSION=$(bw unlock --raw)`. For Vaultwarden, run `bw config server https://vaultwarden.example.com` before `bw login`
-**Storage**: Login item named `secretspec/{project}/{profile}/{key}` inside the `SecretSpec` folder
+**Storage**: Login items named by secret key, organised into nested folders `SecretSpec/{project}/{profile}` (Bitwarden renders `/` as folder nesting in the desktop UI)
 
 ## OnePassword Provider
 

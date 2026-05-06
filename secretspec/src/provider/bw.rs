@@ -4,7 +4,7 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::Mutex;
 
 /// Represents the login sub-object of a Bitwarden item.
 #[derive(Debug, Deserialize)]
@@ -42,46 +42,32 @@ struct BitwardenFolder {
 /// # Examples
 ///
 /// ```ignore
-/// use secretspec::provider::bitwarden::BitwardenConfig;
+/// use secretspec::provider::bw::BitwardenConfig;
 ///
 /// // Create a default configuration
 /// let config = BitwardenConfig::default();
 ///
 /// // Create a configuration with a custom path prefix
 /// let config = BitwardenConfig {
-///     folder_prefix: Some("myteam/{project}/{profile}/{key}".to_string()),
+///     root: Some("myteam".to_string()),
 ///     ..Default::default()
 /// };
 /// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct BitwardenConfig {
-    /// Optional item name format string for organizing secrets in Bitwarden.
+    /// Root folder name under which per-project/profile folders are nested.
     ///
-    /// Supports placeholders: {project}, {profile}, and {key}.
-    /// Defaults to "secretspec/{project}/{profile}/{key}" if not specified.
-    pub folder_prefix: Option<String>,
-    /// Name of the Bitwarden folder to store secrets in.
-    ///
-    /// The folder is created automatically if it does not exist.
-    /// Defaults to "SecretSpec" if not specified.
-    pub folder: Option<String>,
-}
-
-impl Default for BitwardenConfig {
-    /// Creates a default BitwardenConfig with no folder prefix and no custom folder name.
-    fn default() -> Self {
-        Self {
-            folder_prefix: None,
-            folder: None,
-        }
-    }
+    /// Bitwarden renders `/` in folder names as a nested tree in the desktop UI,
+    /// so secrets land in `{root}/{project}/{profile}` and items are named just
+    /// by their key. Defaults to "SecretSpec" if not specified.
+    pub root: Option<String>,
 }
 
 impl TryFrom<&ProviderUrl> for BitwardenConfig {
     type Error = SecretSpecError;
 
     fn try_from(url: &ProviderUrl) -> std::result::Result<Self, Self::Error> {
-        if url.scheme() != "bitwarden" {
+        if url.scheme() != "bw" {
             return Err(SecretSpecError::ProviderOperationFailed(format!(
                 "Invalid scheme '{}' for bitwarden provider",
                 url.scheme()
@@ -91,7 +77,7 @@ impl TryFrom<&ProviderUrl> for BitwardenConfig {
         let mut config = Self::default();
 
         if let Some(host) = url.host() {
-            config.folder_prefix = Some(format!("{}{}", host, url.path()));
+            config.root = Some(format!("{}{}", host, url.path()));
         }
 
         Ok(config)
@@ -126,30 +112,32 @@ impl TryFrom<&ProviderUrl> for BitwardenConfig {
 /// # Examples
 ///
 /// ```ignore
-/// use secretspec::provider::bitwarden::{BitwardenProvider, BitwardenConfig};
+/// use secretspec::provider::bw::{BitwardenProvider, BitwardenConfig};
 ///
 /// // Create provider with default config
 /// let provider = BitwardenProvider::default();
 ///
-/// // Create provider with custom item name prefix
+/// // Create provider with a custom root folder
 /// let config = BitwardenConfig {
-///     folder_prefix: Some("acme/{project}/{profile}/{key}".to_string()),
+///     root: Some("acme".to_string()),
+///     ..Default::default()
 /// };
 /// let provider = BitwardenProvider::new(config);
 /// ```
 pub struct BitwardenProvider {
     config: BitwardenConfig,
-    /// Cached SecretSpec folder UUID to avoid repeated `bw list folders` calls.
-    folder_id_cache: OnceLock<String>,
+    /// Cached folder UUIDs keyed by `(project, profile)` to avoid repeated
+    /// `bw list folders` calls within a single provider instance.
+    folder_id_cache: Mutex<HashMap<(String, String), String>>,
 }
 
 crate::register_provider! {
     struct: BitwardenProvider,
     config: BitwardenConfig,
-    name: "bitwarden",
+    name: "bw",
     description: "Bitwarden password manager",
-    schemes: ["bitwarden"],
-    examples: ["bitwarden://", "bitwarden://my-prefix"],
+    schemes: ["bw"],
+    examples: ["bw://", "bw://my-root"],
     preflight: check_auth,
 }
 
@@ -158,7 +146,7 @@ impl BitwardenProvider {
     pub fn new(config: BitwardenConfig) -> Self {
         Self {
             config,
-            folder_id_cache: OnceLock::new(),
+            folder_id_cache: Mutex::new(HashMap::new()),
         }
     }
 
@@ -280,49 +268,26 @@ impl BitwardenProvider {
         Ok(!stdout.contains("\"unauthenticated\""))
     }
 
-    /// Formats the item name for storage in Bitwarden.
-    ///
-    /// Creates a hierarchical path for organizing secrets within Bitwarden.
-    /// Uses `folder_prefix` as a format string with `{project}`, `{profile}`, and
-    /// `{key}` placeholders. Defaults to `"secretspec/{project}/{profile}/{key}"`
-    /// if not configured.
-    ///
-    /// # Arguments
-    ///
-    /// * `project` - The project name
-    /// * `key` - The secret key name
-    /// * `profile` - The profile name (e.g., "default", "production", "staging")
-    ///
-    /// # Returns
-    ///
-    /// A formatted string representing the full item name in Bitwarden.
-    fn format_item_name(&self, project: &str, key: &str, profile: &str) -> String {
-        let fmt = self
-            .config
-            .folder_prefix
-            .as_deref()
-            .unwrap_or("secretspec/{project}/{profile}/{key}");
-
-        fmt.replace("{project}", project)
-            .replace("{profile}", profile)
-            .replace("{key}", key)
+    /// Returns the root folder segment (default `"SecretSpec"`).
+    fn root(&self) -> &str {
+        self.config.root.as_deref().unwrap_or("SecretSpec")
     }
 
-    /// Returns the item-name prefix shared by all secrets for a given project/profile.
+    /// Returns the item name used in Bitwarden — just the secret key.
     ///
-    /// This is the format string with `{project}` and `{profile}` substituted and
-    /// `{key}` removed. It is used as the `--search` term in `get_batch` so that a
-    /// single `bw list items` call can fetch all relevant items at once.
-    fn item_name_prefix(&self, project: &str, profile: &str) -> String {
-        let fmt = self
-            .config
-            .folder_prefix
-            .as_deref()
-            .unwrap_or("secretspec/{project}/{profile}/{key}");
+    /// Project and profile are encoded in the folder hierarchy instead, so the
+    /// item displays cleanly as `API_KEY` in the Bitwarden UI under
+    /// `Root > project > profile`.
+    fn format_item_name(&self, key: &str) -> String {
+        key.to_string()
+    }
 
-        fmt.replace("{project}", project)
-            .replace("{profile}", profile)
-            .replace("{key}", "")
+    /// Returns the folder name for a given project/profile.
+    ///
+    /// Bitwarden desktop renders `/` in folder names as a nested tree, so a
+    /// folder named `SecretSpec/myapp/dev` shows as three nested levels.
+    fn format_folder_name(&self, project: &str, profile: &str) -> String {
+        format!("{}/{}/{}", self.root(), project, profile)
     }
 
     /// Finds an existing Bitwarden item by its exact name, optionally within a folder.
@@ -371,11 +336,6 @@ impl BitwardenProvider {
         Ok(items.into_iter().find(|item| item.name == name))
     }
 
-    /// Returns the folder name to use (default: "SecretSpec").
-    fn folder_name(&self) -> &str {
-        self.config.folder.as_deref().unwrap_or("SecretSpec")
-    }
-
     /// Finds an existing Bitwarden folder by exact name.
     fn find_folder(&self, name: &str, session: &str) -> Result<Option<BitwardenFolder>> {
         let output = self.execute_bw(&["list", "folders", "--search", name], session)?;
@@ -394,31 +354,34 @@ impl BitwardenProvider {
         Ok(folders.into_iter().find(|f| f.name == name))
     }
 
-    /// Resolves or creates the SecretSpec folder and returns its UUID.
+    /// Resolves or creates the project/profile folder and returns its UUID.
     ///
-    /// The result is cached in `folder_id_cache` so that subsequent calls within
-    /// the same provider instance (e.g., during `get_batch`) avoid redundant
-    /// `bw list folders` invocations.
-    ///
-    /// # Returns
-    ///
-    /// The Bitwarden UUID of the configured folder.
-    fn get_or_create_folder(&self, session: &str) -> Result<String> {
-        if let Some(cached) = self.folder_id_cache.get() {
+    /// Result is cached per `(project, profile)` pair so that `get_batch` and
+    /// repeated `get`/`set` calls avoid redundant `bw list folders` invocations.
+    fn get_or_create_folder(
+        &self,
+        session: &str,
+        project: &str,
+        profile: &str,
+    ) -> Result<String> {
+        let key = (project.to_string(), profile.to_string());
+        if let Some(cached) = self.folder_id_cache.lock().unwrap().get(&key) {
             return Ok(cached.clone());
         }
 
-        let id = self.resolve_folder(session)?;
-        // Cache for future calls; ignore the error if another thread beat us to it.
-        let _ = self.folder_id_cache.set(id.clone());
+        let id = self.resolve_folder(session, project, profile)?;
+        self.folder_id_cache
+            .lock()
+            .unwrap()
+            .insert(key, id.clone());
         Ok(id)
     }
 
     /// Internal: looks up or creates the folder without consulting the cache.
-    fn resolve_folder(&self, session: &str) -> Result<String> {
-        let name = self.folder_name();
+    fn resolve_folder(&self, session: &str, project: &str, profile: &str) -> Result<String> {
+        let name = self.format_folder_name(project, profile);
 
-        if let Some(folder) = self.find_folder(name, session)? {
+        if let Some(folder) = self.find_folder(&name, session)? {
             return Ok(folder.id);
         }
 
@@ -427,10 +390,9 @@ impl BitwardenProvider {
         // or is swallowed by the desktop app), so we re-query after creation
         // rather than parsing the create output directly.
         let payload = data_encoding::BASE64
-            .encode(serde_json::json!({ "name": name }).to_string().as_bytes());
+            .encode(serde_json::json!({ "name": &name }).to_string().as_bytes());
         let create_output = self.execute_bw(&["create", "folder", &payload], session)?;
 
-        // Try to parse stdout first; fall back to a re-query if stdout was empty.
         let trimmed = create_output.trim();
         if !trimmed.is_empty()
             && let Ok(folder) = serde_json::from_str::<BitwardenFolder>(trimmed)
@@ -438,8 +400,7 @@ impl BitwardenProvider {
             return Ok(folder.id);
         }
 
-        // Re-query to get the ID of the folder we just created.
-        self.find_folder(name, session)?
+        self.find_folder(&name, session)?
             .map(|f| f.id)
             .ok_or_else(|| {
                 SecretSpecError::ProviderOperationFailed(format!(
@@ -454,13 +415,22 @@ impl BitwardenProvider {
     /// Creates a Login item (type=1) with the secret value in `login.password`,
     /// consistent with `bw get password <name>` and the LastPass implementation.
     /// If `folder_id` is provided the item will be placed in that folder.
-    fn encode_item_payload(name: &str, password: &str, folder_id: Option<&str>) -> String {
+    /// If `uri` is provided it is populated into `login.uris` so the item shows
+    /// up with a recognizable URL in the Bitwarden UI.
+    fn encode_item_payload(
+        name: &str,
+        password: &str,
+        folder_id: Option<&str>,
+        uri: Option<&str>,
+    ) -> String {
+        let mut login = serde_json::json!({ "password": password });
+        if let Some(u) = uri {
+            login["uris"] = serde_json::json!([{ "uri": u, "match": null }]);
+        }
         let mut json = serde_json::json!({
             "type": 1,
             "name": name,
-            "login": {
-                "password": password
-            }
+            "login": login,
         });
         if let Some(fid) = folder_id {
             json["folderId"] = serde_json::Value::String(fid.to_string());
@@ -475,24 +445,20 @@ impl Provider for BitwardenProvider {
     }
 
     fn uri(&self) -> String {
-        // Bitwarden can be "bitwarden" (default) or "bitwarden://prefix" where the
-        // host component represents the leading segment of the item-name format string.
-        if let Some(ref prefix) = self.config.folder_prefix
-            && let Some(first) = prefix.split('/').next()
+        if let Some(ref root) = self.config.root
+            && !root.is_empty()
+            && root != "SecretSpec"
         {
-            // Use the leading path segment as the URI authority component
-            if !first.is_empty() && first != "secretspec" {
-                return format!("bitwarden://{}", ProviderUrl::encode(first));
-            }
+            return format!("bw://{}", ProviderUrl::encode(root));
         }
-        "bitwarden".to_string()
+        "bw".to_string()
     }
 
     /// Retrieves a secret from Bitwarden.
     ///
-    /// Fetches the `login.password` field of the Login item whose name matches the
-    /// path determined by the `folder_prefix` format string. This is equivalent to
-    /// running `bw get password "<name>"` on the command line.
+    /// Fetches the `login.password` field of the Login item whose name matches
+    /// the secret key, scoped to the project/profile folder. Equivalent to
+    /// `bw get password "<key>"` when the item is unique.
     ///
     /// # Arguments
     ///
@@ -513,10 +479,12 @@ impl Provider for BitwardenProvider {
     /// - Returns an error if the Bitwarden CLI fails
     fn get(&self, project: &str, key: &str, profile: &str) -> Result<Option<SecretString>> {
         let session = self.get_session()?;
-        let name = self.format_item_name(project, key, profile);
-        let folder_id = self.get_or_create_folder(&session)?;
 
-        match self.find_item(&name, &session, Some(&folder_id))? {
+        let name = self.format_item_name(key);
+        let folder_id = self.get_or_create_folder(&session, project, profile)?;
+        let item = self.find_item(&name, &session, Some(&folder_id))?;
+
+        match item {
             Some(item) => {
                 let password = item.login.and_then(|l| l.password).unwrap_or_default();
                 if password.is_empty() {
@@ -561,15 +529,20 @@ impl Provider for BitwardenProvider {
     /// retrieved with `bw get password "<name>"`.
     fn set(&self, project: &str, key: &str, value: &SecretString, profile: &str) -> Result<()> {
         let session = self.get_session()?;
-        let name = self.format_item_name(project, key, profile);
-        let folder_id = self.get_or_create_folder(&session)?;
-        let payload = Self::encode_item_payload(&name, value.expose_secret(), Some(&folder_id));
+
+        let name = self.format_item_name(key);
+        let folder_id = self.get_or_create_folder(&session, project, profile)?;
+        let uri = format!("secretspec://{}/{}/{}", project, profile, key);
+        let payload = Self::encode_item_payload(
+            &name,
+            value.expose_secret(),
+            Some(&folder_id),
+            Some(&uri),
+        );
 
         if let Some(existing) = self.find_item(&name, &session, Some(&folder_id))? {
-            // Update the existing item
             self.execute_bw(&["edit", "item", &existing.id, &payload], &session)?;
         } else {
-            // Create a new item
             self.execute_bw(&["create", "item", &payload], &session)?;
         }
 
@@ -578,13 +551,9 @@ impl Provider for BitwardenProvider {
 
     /// Retrieves multiple secrets from Bitwarden in a single batch operation.
     ///
-    /// Issues exactly **one** `bw list items --search <prefix>` subprocess for the
-    /// entire batch, skipping the `bw status` and `bw list folders` round-trips
-    /// that `get()` requires. This makes `secretspec check` as fast as a single
-    /// `bw get password` call regardless of how many secrets are declared.
-    ///
-    /// Authentication errors are surfaced naturally by `execute_bw` when the
-    /// session key is missing or invalid — no separate `bw status` call needed.
+    /// Resolves the project/profile folder once, then issues a single
+    /// `bw list items --folderid <uuid>` to fetch every item in scope. Items
+    /// are matched by exact item name against the requested keys.
     fn get_batch(
         &self,
         project: &str,
@@ -596,13 +565,12 @@ impl Provider for BitwardenProvider {
         }
 
         let session = self.get_session()?;
+        let folder_id = self.get_or_create_folder(&session, project, profile)?;
 
-        // Derive the shared name prefix for this project/profile, e.g.
-        // "secretspec/myapp/development/".  Bitwarden's --search does a
-        // substring match so this returns every item we care about in one call.
-        let prefix = self.item_name_prefix(project, profile);
-
-        let output = self.execute_bw(&["list", "items", "--search", &prefix], &session)?;
+        let output = self.execute_bw(
+            &["list", "items", "--folderid", &folder_id],
+            &session,
+        )?;
         let trimmed = output.trim();
         if trimmed.is_empty() {
             return Ok(HashMap::new());
@@ -615,7 +583,6 @@ impl Provider for BitwardenProvider {
             ))
         })?;
 
-        // Build an exact-name lookup map from the results.
         let item_map: HashMap<String, String> = items
             .into_iter()
             .filter_map(|item| {
@@ -626,7 +593,7 @@ impl Provider for BitwardenProvider {
 
         let mut results = HashMap::new();
         for key in keys {
-            let name = self.format_item_name(project, key, profile);
+            let name = self.format_item_name(key);
             if let Some(password) = item_map.get(&name) {
                 results.insert(
                     (*key).to_string(),
@@ -663,21 +630,21 @@ mod tests {
     #[test]
     fn test_config_default() {
         let config = BitwardenConfig::default();
-        assert!(config.folder_prefix.is_none());
+        assert!(config.root.is_none());
     }
 
     #[test]
     fn test_config_from_bare_url() {
-        let url = purl("bitwarden://");
+        let url = purl("bw://");
         let config = BitwardenConfig::try_from(&url).unwrap();
-        assert!(config.folder_prefix.is_none());
+        assert!(config.root.is_none());
     }
 
     #[test]
-    fn test_config_from_url_with_prefix() {
-        let url = purl("bitwarden://myteam");
+    fn test_config_from_url_with_root() {
+        let url = purl("bw://myteam");
         let config = BitwardenConfig::try_from(&url).unwrap();
-        assert_eq!(config.folder_prefix.as_deref(), Some("myteam"));
+        assert_eq!(config.root.as_deref(), Some("myteam"));
     }
 
     #[test]
@@ -686,57 +653,41 @@ mod tests {
         assert!(BitwardenConfig::try_from(&url).is_err());
     }
 
-    // ── Item name formatting ──────────────────────────────────────────────────
+    // ── Item / folder name formatting ─────────────────────────────────────────
 
     #[test]
-    fn test_format_item_name_default() {
+    fn test_format_item_name_is_just_key() {
+        let provider = BitwardenProvider::default();
+        assert_eq!(provider.format_item_name("API_KEY"), "API_KEY");
+    }
+
+    #[test]
+    fn test_format_folder_name_default() {
         let provider = BitwardenProvider::default();
         assert_eq!(
-            provider.format_item_name("myapp", "API_KEY", "production"),
-            "secretspec/myapp/production/API_KEY"
+            provider.format_folder_name("myapp", "production"),
+            "SecretSpec/myapp/production"
         );
     }
 
     #[test]
-    fn test_format_item_name_custom_prefix() {
+    fn test_format_folder_name_custom_root() {
         let provider = BitwardenProvider::new(BitwardenConfig {
-            folder_prefix: Some("acme/{project}/{profile}/{key}".to_string()),
-            folder: None,
+            root: Some("acme".to_string()),
+            ..Default::default()
         });
         assert_eq!(
-            provider.format_item_name("myapp", "DB_PASS", "staging"),
-            "acme/myapp/staging/DB_PASS"
+            provider.format_folder_name("myapp", "staging"),
+            "acme/myapp/staging"
         );
     }
 
     #[test]
-    fn test_format_item_name_profile_isolation() {
+    fn test_format_folder_name_profile_isolation() {
         let provider = BitwardenProvider::default();
-        let dev = provider.format_item_name("proj", "KEY", "dev");
-        let prod = provider.format_item_name("proj", "KEY", "prod");
-        assert_ne!(dev, prod);
-    }
-
-    #[test]
-    fn test_item_name_prefix_default() {
-        let provider = BitwardenProvider::default();
-        // The prefix is the format string with {key} replaced by "" —
-        // used as the --search term in get_batch to fetch all project items at once.
-        assert_eq!(
-            provider.item_name_prefix("myapp", "production"),
-            "secretspec/myapp/production/"
-        );
-    }
-
-    #[test]
-    fn test_item_name_prefix_custom() {
-        let provider = BitwardenProvider::new(BitwardenConfig {
-            folder_prefix: Some("acme/{project}/{profile}/{key}".to_string()),
-            folder: None,
-        });
-        assert_eq!(
-            provider.item_name_prefix("myapp", "staging"),
-            "acme/myapp/staging/"
+        assert_ne!(
+            provider.format_folder_name("proj", "dev"),
+            provider.format_folder_name("proj", "prod"),
         );
     }
 
@@ -745,33 +696,33 @@ mod tests {
     #[test]
     fn test_uri_default() {
         let provider = BitwardenProvider::default();
-        assert_eq!(provider.uri(), "bitwarden");
+        assert_eq!(provider.uri(), "bw");
     }
 
     #[test]
-    fn test_uri_with_custom_prefix() {
+    fn test_uri_with_custom_root() {
         let provider = BitwardenProvider::new(BitwardenConfig {
-            folder_prefix: Some("myteam/{project}/{profile}/{key}".to_string()),
-            folder: None,
+            root: Some("myteam".to_string()),
+            ..Default::default()
         });
-        assert_eq!(provider.uri(), "bitwarden://myteam");
+        assert_eq!(provider.uri(), "bw://myteam");
     }
 
     #[test]
-    fn test_uri_secretspec_prefix_returns_bare() {
-        // The default "secretspec/..." prefix should not leak into the URI
+    fn test_uri_default_root_returns_bare() {
+        // The default "SecretSpec" root should not leak into the URI
         let provider = BitwardenProvider::new(BitwardenConfig {
-            folder_prefix: Some("secretspec/{project}/{profile}/{key}".to_string()),
-            folder: None,
+            root: Some("SecretSpec".to_string()),
+            ..Default::default()
         });
-        assert_eq!(provider.uri(), "bitwarden");
+        assert_eq!(provider.uri(), "bw");
     }
 
     // ── Provider trait basics ─────────────────────────────────────────────────
 
     #[test]
     fn test_name() {
-        assert_eq!(BitwardenProvider::default().name(), "bitwarden");
+        assert_eq!(BitwardenProvider::default().name(), "bw");
     }
 
     #[test]
@@ -783,65 +734,88 @@ mod tests {
 
     #[test]
     fn test_provider_from_bare_name() {
-        let p = Box::<dyn Provider>::try_from("bitwarden").unwrap();
-        assert_eq!(p.name(), "bitwarden");
+        let p = Box::<dyn Provider>::try_from("bw").unwrap();
+        assert_eq!(p.name(), "bw");
     }
 
     #[test]
     fn test_provider_from_bare_uri() {
-        let p = Box::<dyn Provider>::try_from("bitwarden://").unwrap();
-        assert_eq!(p.name(), "bitwarden");
+        let p = Box::<dyn Provider>::try_from("bw://").unwrap();
+        assert_eq!(p.name(), "bw");
     }
 
     #[test]
     fn test_provider_from_uri_with_prefix() {
-        let p = Box::<dyn Provider>::try_from("bitwarden://myteam").unwrap();
-        assert_eq!(p.name(), "bitwarden");
-        assert_eq!(p.uri(), "bitwarden://myteam");
+        let p = Box::<dyn Provider>::try_from("bw://myteam").unwrap();
+        assert_eq!(p.name(), "bw");
+        assert_eq!(p.uri(), "bw://myteam");
     }
 
     #[test]
-    fn test_provider_from_uri_folder() {
-        // "bitwarden://folder" — "folder" is treated as the item-name prefix host
-        let p = Box::<dyn Provider>::try_from("bitwarden://folder").unwrap();
-        assert_eq!(p.name(), "bitwarden");
+    fn test_provider_from_uri_root() {
+        // "bw://folder" — "folder" is treated as the root folder name
+        let p = Box::<dyn Provider>::try_from("bw://folder").unwrap();
+        assert_eq!(p.name(), "bw");
         // URI roundtrip must reproduce the original URI
-        assert_eq!(p.uri(), "bitwarden://folder");
+        assert_eq!(p.uri(), "bw://folder");
     }
 
     // ── Payload encoding ──────────────────────────────────────────────────────
 
     #[test]
     fn test_encode_item_payload_is_valid_base64_json() {
-        let encoded = BitwardenProvider::encode_item_payload("my/item", "s3cr3t", None);
+        let encoded = BitwardenProvider::encode_item_payload("my/item", "s3cr3t", None, None);
         let decoded = data_encoding::BASE64.decode(encoded.as_bytes()).unwrap();
         let json: serde_json::Value = serde_json::from_slice(&decoded).unwrap();
         assert_eq!(json["type"], 1);
         assert_eq!(json["name"], "my/item");
         assert_eq!(json["login"]["password"], "s3cr3t");
         assert!(json.get("folderId").is_none());
+        assert!(json["login"].get("uris").is_none());
     }
 
     #[test]
     fn test_encode_item_payload_with_folder_id() {
-        let encoded =
-            BitwardenProvider::encode_item_payload("my/item", "s3cr3t", Some("folder-uuid-123"));
+        let encoded = BitwardenProvider::encode_item_payload(
+            "my/item",
+            "s3cr3t",
+            Some("folder-uuid-123"),
+            None,
+        );
         let decoded = data_encoding::BASE64.decode(encoded.as_bytes()).unwrap();
         let json: serde_json::Value = serde_json::from_slice(&decoded).unwrap();
         assert_eq!(json["folderId"], "folder-uuid-123");
     }
 
     #[test]
-    fn test_folder_name_default() {
-        assert_eq!(BitwardenProvider::default().folder_name(), "SecretSpec");
+    fn test_encode_item_payload_with_uri() {
+        let encoded = BitwardenProvider::encode_item_payload(
+            "my/item",
+            "s3cr3t",
+            None,
+            Some("secretspec://myapp/production/API_KEY"),
+        );
+        let decoded = data_encoding::BASE64.decode(encoded.as_bytes()).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&decoded).unwrap();
+        let uris = json["login"]["uris"].as_array().expect("uris array");
+        assert_eq!(uris.len(), 1);
+        assert_eq!(
+            uris[0]["uri"],
+            "secretspec://myapp/production/API_KEY"
+        );
     }
 
     #[test]
-    fn test_folder_name_custom() {
+    fn test_root_default() {
+        assert_eq!(BitwardenProvider::default().root(), "SecretSpec");
+    }
+
+    #[test]
+    fn test_root_custom() {
         let p = BitwardenProvider::new(BitwardenConfig {
-            folder_prefix: None,
-            folder: Some("MyFolder".to_string()),
+            root: Some("MyFolder".to_string()),
+            ..Default::default()
         });
-        assert_eq!(p.folder_name(), "MyFolder");
+        assert_eq!(p.root(), "MyFolder");
     }
 }

@@ -31,7 +31,7 @@
 //! dotenv://.env.production
 //! onepassword://vault/items
 //! lastpass://folder
-//! bitwarden://folder
+//! bw://folder
 //! ```
 //!
 //! ## Example
@@ -150,7 +150,7 @@ pub(crate) fn block_on<F: std::future::Future>(future: F) -> F::Output {
 
 #[cfg(feature = "awssm")]
 pub mod awssm;
-pub mod bitwarden;
+pub mod bw;
 #[cfg(feature = "bws")]
 pub mod bws;
 pub mod dotenv;

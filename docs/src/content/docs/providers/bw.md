@@ -25,11 +25,11 @@ nix-env -iA nixpkgs.bitwarden-cli
 ### URI Format
 
 ```bash
-# Basic (default folder: SecretSpec)
-bitwarden
+# Basic (default root folder: SecretSpec)
+bw
 
-# With custom item-name prefix
-bitwarden://my-prefix
+# With a custom root folder name
+bw://my-root
 ```
 
 ### Self-hosted (Vaultwarden)
@@ -72,48 +72,61 @@ export BW_SESSION=$(bw unlock --raw)
 
 ```bash
 # Set a secret
-secretspec set DATABASE_URL --provider bitwarden
+secretspec set DATABASE_URL --provider bw
 Enter value for DATABASE_URL: postgresql://localhost/mydb
 
-# Set with a custom item-name prefix
-secretspec set API_KEY --provider bitwarden://production
+# Set with a custom root folder
+secretspec set API_KEY --provider bw://production
 Enter value for API_KEY: sk-123456
 
 # Get a secret
-secretspec get DATABASE_URL --provider bitwarden
+secretspec get DATABASE_URL --provider bw
 
 # Run with secrets
-secretspec run --provider bitwarden -- npm start
+secretspec run --provider bw -- npm start
 
 # Profile-specific secrets
-secretspec set DATABASE_URL --profile dev --provider bitwarden
-secretspec set DATABASE_URL --profile prod --provider bitwarden
+secretspec set DATABASE_URL --profile dev --provider bw
+secretspec set DATABASE_URL --profile prod --provider bw
 ```
 
 ## Storage
 
-Secrets are stored as **Login items** inside a Bitwarden folder called `SecretSpec`
-(created automatically if it does not exist).  The item name follows the pattern:
+Secrets are stored as **Login items** organised into nested Bitwarden folders.
+Each project/profile combination gets its own folder named:
 
 ```
-secretspec/{project}/{profile}/{key}
+SecretSpec/{project}/{profile}
 ```
 
-The password field of the Login item holds the secret value, so you can also
-retrieve it directly from the Bitwarden app or with:
+Bitwarden's desktop and web UI render `/` in folder names as a nested tree, so
+secrets appear under `SecretSpec › myapp › production` exactly like a directory
+hierarchy. Folders are created on demand if they do not already exist.
+
+Items are named by their secret key (e.g. `DATABASE_URL`) and the secret value
+lives in the `login.password` field — so you can retrieve a value directly from
+the Bitwarden app or with:
 
 ```bash
-bw get password "secretspec/myapp/production/DATABASE_URL"
+bw get password "DATABASE_URL"
 ```
 
-## Folder
+The item also carries a `secretspec://{project}/{profile}/{key}` URI in its
+login URIs to disambiguate items with the same key across folders.
 
-All items are scoped to the `SecretSpec` folder by default. You can configure a
-different folder name by specifying it in your user config:
+## Custom root folder
+
+The top-level folder is `SecretSpec` by default. Override it via the URI:
+
+```bash
+bw://my-team
+# → folders: my-team/{project}/{profile}
+```
+
+Or via your user config:
 
 ```toml
 # ~/.config/secretspec/config.toml
 [providers.bw]
-uri = "bitwarden://"
-# folder = "MyCustomFolder"
+uri = "bw://my-team"
 ```

@@ -81,7 +81,7 @@ Secrets can be stored in: keyring (default), dotenv files, environment variables
             { label: "Environment Variables", slug: "providers/env" },
             { label: "Pass", slug: "providers/pass" },
             { label: "LastPass", slug: "providers/lastpass" },
-            { label: "Bitwarden", slug: "providers/bitwarden" },
+            { label: "Bitwarden", slug: "providers/bw" },
             { label: "1Password", slug: "providers/onepassword" },
             {
               label: "Google Cloud Secret Manager",
